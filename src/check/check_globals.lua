@@ -2,7 +2,7 @@
 --   module:  local cg = dofile("src/check/check_globals.lua")
 --            local findings, warnings = cg.check(paths, { stdlib = true })
 --   CLI:     lua5.1.exe src/check/check_globals.lua <file-or-dir>... [--stdlib]
--- Exit codes: 0 clean, 1 unknown globals/events found, 2 usage error.
+-- Exit codes: 0 clean, 1 unknown globals/events found, 2 usage, config or scan error (any warning).
 -- Known globals: hardcoded baseline + (with --stdlib) a runtime harvest of
 -- _G after dofileing src/gate1/stubs/core.lua. Event/hook allowlists come
 -- from src/gate1/stubs/events_list.lua when present ({ events = {...},
@@ -422,44 +422,51 @@ M.format = function(f)
     return string.format("%s:%d: unknown global '%s'", f.file, f.line, f.name)
 end
 
-M.exit_code = function(findings)
+M.exit_code = function(findings, warnings)
+    if warnings and #warnings > 0 then return 2 end
     return (findings and #findings > 0) and 1 or 0
 end
 
-local function main(argv)
+-- main(argv [, write, write_err]) -> 0 | 1 | 2
+--   argv: CLI arguments; write(line) prints one stdout line (default print);
+--   write_err(text) writes to stderr (default io.stderr:write). Never calls
+--   os.exit: the CLI tail below owns the process.
+function M.main(argv, write, write_err)
+    write = write or print
+    write_err = write_err or function(text) io.stderr:write(text) end
     local usage = "usage: lua5.1.exe src/check/check_globals.lua <file-or-dir>... [--stdlib]"
-        .. "  (exit 0 clean, 1 findings, 2 usage error)"
+        .. "  (exit 0 clean, 1 findings, 2 usage, config or scan error)"
     local paths, stdlib = {}, false
     for _, a in ipairs(argv) do
         if a == "--stdlib" then
             stdlib = true
         elseif a:sub(1, 1) == "-" then
-            io.stderr:write("check_globals: unknown option '" .. a .. "'\n" .. usage .. "\n")
+            write_err("check_globals: unknown option '" .. a .. "'\n" .. usage .. "\n")
             return 2
         else
             paths[#paths + 1] = a
         end
     end
     if #paths == 0 then
-        io.stderr:write(usage .. "\n")
+        write_err(usage .. "\n")
         return 2
     end
     local findings, warnings = M.check(paths, { stdlib = stdlib })
     for _, w in ipairs(warnings) do
-        io.stderr:write("warning: " .. w .. "\n")
+        write_err("error: " .. w .. "\n")
     end
     for _, f in ipairs(findings) do
-        print(M.format(f))
+        write(M.format(f))
     end
-    print(string.format("%d finding(s)", #findings))
-    return M.exit_code(findings)
+    write(string.format("%d finding(s), %d error(s)", #findings, #warnings))
+    return M.exit_code(findings, warnings)
 end
 
 local a0 = arg and arg[0]
 if type(a0) == "string" and a0:match("check_globals%.lua$") then
     local argv = {}
     for i = 1, #arg do argv[i] = arg[i] end
-    os.exit(main(argv))
+    os.exit(M.main(argv))
 end
 
 return M

@@ -60,7 +60,7 @@ inventory lives in `src/gate1/stubs/SURFACE.md` (read it when this file points y
    walks Lua 5.1 bytecode and lists every global read/write and `Events.<Name>` /
    `Hook.<Name>` use —
    including branches that never execute in your tests — with exact line numbers
-   (exit 0 clean / 1 findings / 2 usage). Use the report to decide which stubs/packs
+   (exit 0 clean / 1 findings / 2 usage, config or scan error — read stderr; a Lua syntax error is a 2). Use the report to decide which stubs/packs
    the specs need and which globals are mod-owned vs game-owned.
 3. **Write the spec.** Files: `TESTS/**/*_spec.lua` (the naming IS the contract —
    anything else is not collected). DSL: `describe(name, fn)` / `it(name, fn)` /
@@ -93,6 +93,8 @@ toBeCloseTo / toThrow`; `mock(fn)` records calls (`m.calls[1][1]` = first arg of
 | `STUB PACK MISSING <name>` / `STUB LOAD FAIL <path>` | `PZ_STUB_PACKS` names a pack that doesn't exist / a stub file crashed                        | Fix the pack name (game, java) or the stub file                                                                                                                  |
 | `total=0 ... exit 2`                                 | Zero specs collected                                                                         | Spec files must be named `TESTS/**/*_spec.lua` and `specs` (or `PZ_SPECS`) must point at their dir                                                               |
 | run.lua: `total=N but EXPECTED_TOTAL=M`              | The suite's size changed or the wrong suite ran                                              | Update `EXPECTED_TOTAL` in `TESTS/run.lua` ONLY if the change is real and reviewed                                                                               |
+| `error: <file>: not loadable: <msg>` (check_globals) | The file has a Lua syntax error, so it was never scanned; exit 2 | Fix the file. Do not adjust scanner arguments |
+| `error: cannot open '<path>'` (check_globals) | No `.lua` file at or under that path (wrong path, or an empty directory); exit 2 | Fix the path, or add the first Lua file |
 
 ## Part 4 — The 3 standard patterns (distilled from the real migrated suites)
 

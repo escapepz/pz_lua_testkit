@@ -88,11 +88,34 @@ local EVENTS_WRITE_UPVALUE = table.concat({
     "Events.OnTypoUp = function() return uv end",
 }, "\n") .. "\n"
 
+local SYNTAX_ERR = table.concat({
+    "-- statement after a trailing return does not compile",
+    "local M = {}",
+    "return M",
+    "zzReadGlobal(42)",
+}, "\n") .. "\n"
+
 local function write_fixture(name, text)
     local fh = assert(io.open(TMP .. "/" .. name, "wb"))
     fh:write(text)
     fh:close()
     return TMP .. "/" .. name
+end
+
+local function mkdirp(d)
+    if package.config:sub(1, 1) == "\\" then
+        os.execute('mkdir "' .. (d:gsub("/", "\\")) .. '" 2>nul')
+    else
+        os.execute('mkdir -p "' .. d .. '" 2>/dev/null')
+    end
+end
+
+-- Runs the CLI with captured writers: exit code, stdout lines, stderr text.
+local function main_captured(argv)
+    local lines, errs = {}, {}
+    local code = cg.main(argv, function(line) lines[#lines + 1] = line end,
+        function(text) errs[#errs + 1] = text end)
+    return code, lines, table.concat(errs)
 end
 
 os.execute('mkdir "' .. TMP .. '" 2>nul')
@@ -285,11 +308,12 @@ describe("check_globals (string.dump static checker)", function()
         expect_eq(cg.exit_code({ { name = "x" } }), 1)
     end)
 
-    it("unreadable target becomes a warning, not an error", function()
+    it("unreadable target stays a warning in the module API and maps to exit 2", function()
         local findings, warnings = cg.check({ TMP .. "/cg_no_such_file.lua" })
         expect_eq(#findings, 0)
         expect_eq(#warnings, 1)
         expect(warnings[1]).toContain("cannot open")
+        expect_eq(cg.exit_code(findings, warnings), 2)
     end)
 
     it("--stdlib harvest adds stub globals to the known set", function()
@@ -307,5 +331,79 @@ describe("check_globals (string.dump static checker)", function()
         expect_eq(known._G, true)
         expect_eq(known.unpack, true)
         expect_eq(known.Events, nil)
+    end)
+
+    it("exit-code contract: 2 on any warning, findings or not; nil findings safe", function()
+        local one = { { name = "x" } }
+        expect_eq(cg.exit_code({}, { "cannot open 'x'" }), 2)
+        expect_eq(cg.exit_code(one, { "x.lua: not loadable: boom" }), 2)
+        expect_eq(cg.exit_code(nil, { "events allowlist not found: x" }), 2)
+        expect_eq(cg.exit_code({}, {}), 0)
+        expect_eq(cg.exit_code(one, nil), 1)
+        expect_eq(cg.exit_code(nil, nil), 0)
+    end)
+
+    it("main: a file that does not compile exits 2 with an error on stderr and the error count in the summary", function()
+        local p = write_fixture("cg_not_loadable.lua", SYNTAX_ERR)
+        local code, lines, errs = main_captured({ p })
+        expect_eq(code, 2)
+        expect_eq(lines, { "0 finding(s), 1 error(s)" })
+        expect(errs:sub(1, 7)).toBe("error: ")
+        expect(errs).toContain("not loadable")
+    end)
+
+    it("main: findings plus an unscannable target exit 2 and still print the findings", function()
+        local good = write_fixture("cg_unknown.lua", UNKNOWN)
+        local bad = write_fixture("cg_not_loadable.lua", SYNTAX_ERR)
+        local code, lines, errs = main_captured({ good, bad })
+        expect_eq(code, 2)
+        expect_eq(#lines, 3)
+        expect(lines[1]).toContain("unknown global 'zzReadGlobal'")
+        expect(lines[2]).toContain("unknown global 'zzWriteGlobal' (assigned)")
+        expect_eq(lines[3], "2 finding(s), 1 error(s)")
+        expect(errs).toContain("error: ")
+    end)
+
+    it("main: clean exits 0 and findings alone exit 1, both with zero errors", function()
+        local code0, lines0, errs0 = main_captured({ write_fixture("cg_clean.lua", CLEAN) })
+        expect_eq(code0, 0)
+        expect_eq(lines0, { "0 finding(s), 0 error(s)" })
+        expect_eq(errs0, "")
+        local code1, lines1 = main_captured({ write_fixture("cg_unknown.lua", UNKNOWN) })
+        expect_eq(code1, 1)
+        expect_eq(lines1[3], "2 finding(s), 0 error(s)")
+    end)
+
+    it("main: usage errors still exit 2 and print the usage to stderr", function()
+        local code_opt, lines_opt, errs_opt = main_captured({ "--bogus" })
+        expect_eq(code_opt, 2)
+        expect_eq(#lines_opt, 0)
+        expect(errs_opt).toContain("unknown option '--bogus'")
+        expect(errs_opt).toContain("usage:")
+        local code_none, _, errs_none = main_captured({})
+        expect_eq(code_none, 2)
+        expect(errs_none).toContain("usage:")
+    end)
+
+    it("main: an empty directory target exits 2 instead of reporting clean", function()
+        local dir = TMP .. "/cg_empty_dir"
+        mkdirp(dir)
+        local code, lines, errs = main_captured({ dir })
+        expect_eq(code, 2)
+        expect_eq(lines, { "0 finding(s), 1 error(s)" })
+        expect(errs).toContain("cannot open")
+    end)
+
+    it("directory target reports the same findings as its files listed one by one", function()
+        local dir = TMP .. "/cg_dir_target"
+        mkdirp(dir .. "/sub")
+        local a = write_fixture("cg_dir_target/a.lua", UNKNOWN)
+        local b = write_fixture("cg_dir_target/sub/b.lua", EVENTS_TYPO)
+        local from_dir, dir_warnings = cg.check({ dir })
+        local from_files = cg.check({ a, b })
+        expect_eq(#dir_warnings, 0, "warnings: " .. table.concat(dir_warnings, "; "))
+        expect_eq(#from_dir, 3)
+        expect_eq(#from_dir, #from_files)
+        expect_eq(cg.exit_code(from_dir, dir_warnings), 1)
     end)
 end)

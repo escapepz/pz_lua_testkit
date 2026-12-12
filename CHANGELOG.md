@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1-rc.202612130012] - 2026-12-13
+
+### Changed
+- **A scanner run that cannot scan its target now fails the step (`src/check/check_globals.lua`):** after upgrading, a CI step or script whose target is an empty directory, a missing path or a file that does not compile exits `2` where it used to exit `0`, so the step turns red. A script that treats `2` as a usage error only must read stderr for the `error:` line.
+
+### Fixed
+- **`check_globals` fails closed when a target cannot be scanned (`src/check/check_globals.lua`):** a missing path, an empty directory, a file that does not compile, a bytecode failure, or a stub or allowlist that failed to load used to print a `warning:` line on stderr and exit 0 with `0 finding(s)`, so a CI step or an agent that trusted the exit code went green without scanning anything. Every warning is now printed as `error: …`, the summary line reads `N finding(s), M error(s)`, and any warning exits `2`, also when findings were found (they are still printed). `M.exit_code(findings, warnings)` keeps returning `0` or `1` when there are no warnings. Exit codes: `0` clean, `1` findings, `2` usage, config or scan error.
+
 ## [0.2.1-rc.202611211738] - 2026-11-21
 
 ### Fixed
@@ -94,7 +102,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial public npm release (`pz_lua_testkit`) with Gate 1 (`pzspec`, clean-room stubs, `modloader`, `pzrequire`, `Umbrella` serve mode), `check_globals.lua` Lua 5.1 bytecode scanner, `sweep_consumers.lua`, and `.agents/skills/pz-lua-testkit/`.
 - Verified Gate 2 parity against local Project Zomboid B42 JAR (including `events_parity_spec.lua`).
 
-[Unreleased]: https://github.com/escapepz/pz_lua_testkit/compare/0.2.1-rc.202611211738...HEAD
+[Unreleased]: https://github.com/escapepz/pz_lua_testkit/compare/0.3.1-rc.202612130012...HEAD
+[0.3.1-rc.202612130012]: https://github.com/escapepz/pz_lua_testkit/compare/0.2.1-rc.202611211738...0.3.1-rc.202612130012
 [0.2.1-rc.202611211738]: https://github.com/escapepz/pz_lua_testkit/compare/0.2.1-rc.202611211728...0.2.1-rc.202611211738
 [0.2.1-rc.202611211728]: https://github.com/escapepz/pz_lua_testkit/compare/0.2.1-rc.202611211718...0.2.1-rc.202611211728
 [0.2.1-rc.202611211718]: https://github.com/escapepz/pz_lua_testkit/compare/0.2.1-rc.202611211706...0.2.1-rc.202611211718

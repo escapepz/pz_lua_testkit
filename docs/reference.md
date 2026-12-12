@@ -113,7 +113,7 @@ tools\lua5.1.exe src\check\check_globals.lua <file-or-dir>... [--stdlib]
 
 - `--stdlib`: harvests globals from `src/gate1/stubs/core.lua` in addition to the Lua 5.1 `BASELINE` globals. Events are checked against the `events` set and hooks against the `hooks` set of the split shape in `src/gate1/stubs/events_list.lua` (`{ events = {...}, hooks = {...} }`; an old `names`-only shape fails closed with one warn). (`PZ_UMBRELLA` symbols are out of scope.)
 - Also loadable as a module: `local cg = dofile("src/check/check_globals.lua"); local findings, warnings = cg.check(paths, { stdlib = true })`.
-- **Exit codes:** `0` = clean, `1` = unknown globals or events found, `2` = usage error.
+- **Exit codes:** `0` = clean (at least one file scanned, no findings, no warnings), `1` = unknown globals or events found, `2` = usage error, or a target could not be scanned (missing path, no `.lua` files, a file that does not compile, a bytecode failure, or a stub or allowlist that failed to load). Every warning is printed to stderr with an `error:` prefix and exits `2`, also when findings were found; findings are still printed to stdout.
 
 ### `src/check/sweep_consumers.lua`
 
@@ -192,7 +192,7 @@ jobs:
 
       - name: Setup pz_lua_testkit
         id: testkit
-        uses: escapepz/pz_lua_testkit@0.2.1-rc.202611211738
+        uses: escapepz/pz_lua_testkit@0.3.1-rc.202612130012
 
       - name: Run mod tests (strict)
         env:
@@ -241,6 +241,8 @@ jobs:
    - name: Check globals and Events
      run: ${{ steps.testkit.outputs.lua-bin }} "${{ steps.testkit.outputs.testkit-path }}/src/check/check_globals.lua" media/lua --stdlib
    ```
+
+   The step exits `2` when nothing could be scanned, for example on a new mod whose `media/lua` directory is still empty.
 
 ---
 
